@@ -469,8 +469,9 @@ import Swal from "sweetalert2";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import api from "../Apicalling/api";
-import { logout } from "../Apicalling/authService"; // <-- IMPORT THE SHARED FUNCTION
-
+import "../styles/ResetPassword.css";
+import { logout } from "../Apicalling/authService";
+import Footer from "../Components/Footer";
 const ResetPassword = () => {
   // ... state variables remain the same ...
   const [newPassword, setNewPassword] = useState("");
@@ -553,7 +554,7 @@ const ResetPassword = () => {
               <i className="bx bx-reset"></i>
             </div>
             <h4 className="text-center mb-4">Reset Password</h4>
-          
+
             <div className="mb-3 position-relative">
               <label className="form-label fs-12 fw-bold">New Password</label>
               <div className="input-group">
@@ -582,7 +583,9 @@ const ResetPassword = () => {
             </div>
 
             <div className="mb-4 position-relative">
-              <label className="form-label fs-12 fw-bold">Confirm New Password</label>
+              <label className="form-label fs-12 fw-bold">
+                Confirm New Password
+              </label>
               <div className="input-group">
                 <input
                   type={showConfirmPassword ? "text" : "password"}
@@ -623,12 +626,7 @@ const ResetPassword = () => {
             </button>
           </form>
         </div>
-        <footer class="app-footer">
-          <div>
-            <a href="https://transglobalgeomatics.com/" target="_blank"></a>
-            <h5>© 2025 Trans Global Geomatics Pvt Ltd. All rights reserved.</h5>
-          </div>
-        </footer>{" "}
+        <Footer />
       </div>
     </div>
   );

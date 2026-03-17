@@ -1740,7 +1740,13 @@
 // !!!!!!!!!!!!!!!!!04/12/2025!!!!!!!!!
 //////////////////////////////////////
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+} from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import Select from "react-select";
 import * as XLSX from "xlsx";
@@ -1752,6 +1758,7 @@ import jsPDF from "jspdf";
 import Footer from "../Components/Footer";
 import "../styles/Tripdetails.css";
 import { toast } from "react-toastify";
+
 // Helper Functions
 const getTodayDateString = () => new Date().toISOString().split("T")[0];
 const formatDate = (dateString) => {
@@ -1783,7 +1790,6 @@ const formatDateTime = (dateString) => {
 };
 const formatDistance = (distance) => {
   if (!distance) return "-";
-  // Assuming raw value is in meters; convert to km and round to 2 decimals
   const km = parseFloat(distance).toFixed(2);
   return `${km} km`;
 };
@@ -1799,20 +1805,19 @@ const createUniqueOptions = (data, key) => {
 };
 const formatToHHMMSS = (hours) => {
   if (hours == null || isNaN(hours)) return "-";
-  // Convert hours to total seconds
   const totalSeconds = Math.round(hours * 3600);
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
   const s = totalSeconds % 60;
-  const hh = String(h).padStart(1, "0"); // You want 0:02:50 (not 00:02:50)
+  const hh = String(h).padStart(1, "0");
   const mm = String(m).padStart(2, "0");
   const ss = String(s).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
 };
+
 const customSelectStyles = {
   control: (p) => ({ ...p, minHeight: 28, height: 28, fontSize: 12 }),
   valueContainer: (p) => ({ ...p, height: 28, padding: "0 6px" }),
-  input: (p) => ({ ...p, margin: 0, fontSize: 12 }),
   indicatorsContainer: (p) => ({ ...p, height: 28 }),
   dropdownIndicator: (p) => ({ ...p, padding: 3 }),
   option: (p) => ({
@@ -1828,7 +1833,450 @@ const customSelectStyles = {
     paddingTop: 0,
     paddingBottom: 0,
   }),
+  noOptionsMessage: (p) => ({ ...p, fontSize: 12 }),
+  loadingMessage: (p) => ({ ...p, fontSize: 12 }),
+  singleValue: (p) => ({
+    ...p,
+    fontSize: 12,
+    color: "#212529",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  }),
+  placeholder: (p) => ({
+    ...p,
+    fontSize: 12,
+    color: "#6c757d",
+  }),
+  input: (p) => ({
+    ...p,
+    margin: 0,
+    fontSize: 12,
+    color: "#212529",
+  }),
 };
+
+// ─── Custom hook: debounced async Select ────────────────────────────────────
+const useAsyncSearch = (fetchFn, delay = 1000, resetKey = null) => {
+  const [options, setOptions] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const timerRef = useRef(null);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    setOptions([]);
+    setInputValue("");
+    setIsLoading(false);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (abortRef.current) abortRef.current.abort();
+  }, [resetKey]);
+
+  const onInputChange = useCallback(
+    (value, { action }) => {
+      if (
+        action === "set-value" ||
+        action === "menu-close" ||
+        action === "input-blur"
+      ) {
+        setInputValue("");
+        if (timerRef.current) clearTimeout(timerRef.current);
+        setIsLoading(false);
+        return;
+      }
+
+      if (action !== "input-change") return;
+
+      setInputValue(value);
+
+      if (timerRef.current) clearTimeout(timerRef.current);
+
+      if (!value || !value.trim()) {
+        setOptions([]);
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+
+      timerRef.current = setTimeout(async () => {
+        if (abortRef.current) abortRef.current.abort();
+        abortRef.current = new AbortController();
+
+        try {
+          const results = await fetchFn(value.trim(), abortRef.current.signal);
+          setOptions(results);
+        } catch (err) {
+          if (err.name !== "AbortError") {
+            console.error("Async search error:", err);
+            setOptions([]);
+          }
+        } finally {
+          setIsLoading(false);
+        }
+      }, delay);
+    },
+    [fetchFn, delay],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, []);
+
+  const noOptionsMessage = useCallback(
+    ({ inputValue: iv }) =>
+      iv && iv.trim() ? "No results found" : "Type to search…",
+    [],
+  );
+
+  return { options, isLoading, onInputChange, inputValue, noOptionsMessage };
+};
+
+const fetchVehicleOptions = async (query, signal) => {
+  const response = await api.get(
+    `/minimal-dropdown?q=${encodeURIComponent(query)}`,
+    { signal },
+  );
+  if (
+    response.data?.status === "success" &&
+    Array.isArray(response.data.data)
+  ) {
+    return response.data.data.map((item) => ({
+      value: item.vehicleNo || item.value || item,
+      label: item.vehicleNo || item.label || item,
+    }));
+  }
+  return [];
+};
+
+const fetchGeofenceOptions = async (query, signal) => {
+  const response = await api.get(
+    `/geofence/dropdown/sources?q=${encodeURIComponent(query)}`,
+    { signal },
+  );
+  if (
+    response.data?.status === "success" &&
+    Array.isArray(response.data.data)
+  ) {
+    return response.data.data.map((item) => ({
+      value: item.centerId ?? item.id ?? item.value,
+      label: `${item.centerName ?? item.name ?? item.label} (${item.centerId ?? item.id ?? item.value})`,
+    }));
+  }
+  return [];
+};
+
+const fetchChallanOptions = async (query, signal, stageKey = null) => {
+  let url = `/trucksheet_names/dropdown?q=${encodeURIComponent(query)}`;
+  if (stageKey) url += `&stageKey=${encodeURIComponent(stageKey)}`;
+
+  const response = await api.get(url, { signal });
+  if (
+    response.data?.status === "success" &&
+    Array.isArray(response.data.data)
+  ) {
+    return response.data.data.map((name) => ({
+      value: name,
+      label: name,
+    }));
+  }
+  return [];
+};
+
+// ─── View More Modal Component ───────────────────────────────────────────────
+const ViewMoreModal = ({ sheet, onClose }) => {
+  if (!sheet) return null;
+
+  const DetailRow = ({ label, value }) => (
+    <div
+      style={{
+        display: "flex",
+        borderBottom: "1px solid #f0f0f0",
+        padding: "8px 0",
+      }}
+    >
+      <span
+        style={{
+          minWidth: "180px",
+          fontWeight: 600,
+          fontSize: "12px",
+          color: "#555",
+          flexShrink: 0,
+        }}
+      >
+        {label}
+      </span>
+      <span
+        style={{ fontSize: "13px", color: "#212529", wordBreak: "break-word" }}
+      >
+        {value || "-"}
+      </span>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        onClick={onClose}
+        style={{
+          position: "fixed",
+          inset: 0,
+          backgroundColor: "rgba(0,0,0,0.45)",
+          zIndex: 1050,
+          backdropFilter: "blur(2px)",
+        }}
+      />
+
+      {/* Modal */}
+      <div
+        style={{
+          position: "fixed",
+          top: "50%",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
+          zIndex: 1055,
+          width: "min(92vw, 680px)",
+          maxHeight: "85vh",
+          backgroundColor: "#fff",
+          borderRadius: "12px",
+          boxShadow: "0 20px 60px rgba(0,0,0,0.25)",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
+      >
+        {/* Modal Header */}
+        <div
+          style={{
+            background: "#00A938",
+            padding: "16px 20px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexShrink: 0,
+          }}
+        >
+          <div>
+            <h6
+              style={{
+                color: "#fff",
+                margin: 0,
+                fontWeight: 700,
+                fontSize: "15px",
+              }}
+            >
+              Trip Details
+            </h6>
+            <small
+              style={{ color: "rgba(255,255,255,0.75)", fontSize: "12px" }}
+            >
+              Challan No:{" "}
+              <strong style={{ color: "#fff" }}>
+                {sheet.challanNo || "-"}
+              </strong>
+              &nbsp;&nbsp;|&nbsp;&nbsp; Trip ID:{" "}
+              <strong style={{ color: "#fff" }}>{sheet.trip_id || "-"}</strong>
+            </small>
+          </div>
+          <button
+            onClick={onClose}
+            style={{
+              background: "rgba(255,255,255,0.15)",
+              border: "1px solid rgba(255,255,255,0.3)",
+              borderRadius: "6px",
+              color: "#fff",
+              width: "30px",
+              height: "30px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              fontSize: "16px",
+              lineHeight: 1,
+              flexShrink: 0,
+            }}
+            title="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div style={{ overflowY: "auto", padding: "20px", flex: 1 }}>
+          {/* Section: Location Info */}
+          {/* Section: Location Info */}
+          <div style={{ marginBottom: "20px" }}>
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.8px",
+                color: "#00A938",
+                borderLeft: "3px solid #00A938",
+                paddingLeft: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              Location Information
+            </div>
+            <DetailRow
+              label="Source ID"
+              value={sheet.sourceId != null ? String(sheet.sourceId) : "-"}
+            />
+            <DetailRow label="Source Location" value={sheet.sourceLocation} />
+            <DetailRow
+              label="Destination ID"
+              value={
+                sheet.destinationId != null ? String(sheet.destinationId) : "-"
+              }
+            />
+            <DetailRow
+              label="Destination Location"
+              value={sheet.destinationLocation}
+            />
+          </div>
+
+          {/* Section: Trip Metrics */}
+          <div style={{ marginBottom: "20px" }}>
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.8px",
+                color: "#00A938",
+                borderLeft: "3px solid #00A938",
+                paddingLeft: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              Trip Metrics
+            </div>
+            <DetailRow label="ETA Duration" value={sheet.eta} />
+            <DetailRow
+              label="ETA Distance"
+              value={formatDistance(sheet.route_distance)}
+            />
+            <DetailRow
+              label="Total Distance (KMs)"
+              value={sheet.total_kms ? `${sheet.total_kms} km` : "-"}
+            />
+            <DetailRow
+              label="Total Duration (Hours)"
+              value={formatToHHMMSS(sheet.total_duration_hours)}
+            />
+          </div>
+
+          {/* Section: Cargo & Driver */}
+          <div style={{ marginBottom: "20px" }}>
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.8px",
+                color: "#00A938",
+                borderLeft: "3px solid #00A938",
+                paddingLeft: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              Cargo & Driver
+            </div>
+            <DetailRow label="Item" value={sheet.item} />
+            <DetailRow
+              label="Quantity (Mt)"
+              value={sheet.qty != null ? String(sheet.qty) : "-"}
+            />
+            <DetailRow label="Driver Name" value={sheet.driverName} />
+            <DetailRow label="Driver No" value={sheet.driverNo} />
+          </div>
+
+          {/* Section: Manual Closure */}
+          <div>
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.8px",
+                color: "#00A938",
+                borderLeft: "3px solid #00A938",
+                paddingLeft: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              Manual Closure
+            </div>
+            {sheet.is_manually_closed ? (
+              <>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    background: "#fdecea",
+                    border: "1px solid #f5c2c7",
+                    borderRadius: "6px",
+                    padding: "4px 10px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    color: "#b3261e",
+                  }}
+                >
+                  <span style={{ fontSize: "14px" }}>⚠</span> Manually Closed
+                </div>
+                <DetailRow
+                  label="Manual Close Reason"
+                  value={sheet.manual_closure_reason}
+                />
+                <DetailRow
+                  label="Manually Closed By"
+                  value={sheet.manual_closed_by_name}
+                />
+              </>
+            ) : (
+              <div
+                style={{ fontSize: "13px", color: "#888", fontStyle: "italic" }}
+              >
+                Not manually closed
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Modal Footer */}
+        <div
+          style={{
+            padding: "12px 20px",
+            borderTop: "1px solid #e9ecef",
+            display: "flex",
+            justifyContent: "flex-end",
+            flexShrink: 0,
+            backgroundColor: "#f8f9fa",
+          }}
+        >
+          <button
+            onClick={onClose}
+            className="btn btn-secondary btn-sm"
+            style={{ minWidth: "80px" }}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};
+
+// ─── Main Component ──────────────────────────────────────────────────────────
+
 const TripDetails = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1849,18 +2297,36 @@ const TripDetails = () => {
   const [error, setError] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [truckSheetOptions, setTruckSheetOptions] = useState([]);
-  const [vehicleOptions, setVehicleOptions] = useState([]);
-  const [sourceOptions, setSourceOptions] = useState([]);
-  const [destinationOptions, setDestinationOptions] = useState([]);
+
+  // ── View More Modal state ──
+  const [viewMoreSheet, setViewMoreSheet] = useState(null);
+
+  // ── FIX: track whether initial mount fetch has already been done ──
+  const isInitialized = useRef(false);
+
+  // ── Async search hooks for the 4 debounced dropdowns ──
+  const vehicleSearch = useAsyncSearch(fetchVehicleOptions, 1000);
+  const sourceSearch = useAsyncSearch(fetchGeofenceOptions, 1000);
+  const destinationSearch = useAsyncSearch(fetchGeofenceOptions, 1000);
+
+  const fetchChallanOptionsWithStage = useCallback(
+    (query, signal) => fetchChallanOptions(query, signal, selectedStageKey),
+    [selectedStageKey],
+  );
+
+  const challanSearch = useAsyncSearch(
+    fetchChallanOptionsWithStage,
+    1000,
+    selectedStageKey,
+  );
+
+  // ── Synchronous dropdown states (district, stage) ──
   const [districtOptions, setDistrictOptions] = useState([]);
   const [stageOptions, setStageOptions] = useState([]);
-  const [truckSheetLoading, setTruckSheetLoading] = useState(true);
-  const [vehicleLoading, setVehicleLoading] = useState(true);
-  const [geofenceLoading, setGeofenceLoading] = useState(true);
   const [districtLoading, setDistrictLoading] = useState(true);
   const [stageLoading, setStageLoading] = useState(true);
-  // Static options for new filters
+
+  // Static options
   const statusOptions = [
     { value: "running", label: "Running" },
     { value: "completed", label: "Completed" },
@@ -1869,12 +2335,18 @@ const TripDetails = () => {
     { value: "delayed", label: "Delayed" },
     { value: "eta", label: "On ETA" },
   ];
-  const pageSize = 10; // Fixed page size of 10 as per requirement
-  // Sorting state
+
+  const pageSize = 10;
+
   const [sortConfig, setSortConfig] = useState({
     key: null,
     direction: "asc",
   });
+
+  useEffect(() => {
+    setSelectedTruckSheet(null);
+  }, [selectedStageKey]);
+
   const handleSort = (key) => {
     let direction = "asc";
     if (sortConfig.key === key && sortConfig.direction === "asc") {
@@ -1882,11 +2354,13 @@ const TripDetails = () => {
     }
     setSortConfig({ key, direction });
   };
+
   const getSortIndicator = (key) => {
     if (sortConfig.key !== key) return "↕";
     return sortConfig.direction === "asc" ? "↑" : "↓";
   };
-  // Fetch truck sheet data with API pagination
+
+  // ── Data fetch ──────────────────────────────────────────────────────────────
   const fetchFilteredTruckSheets = useCallback(
     async (filters, page = 1) => {
       setLoading(true);
@@ -1936,97 +2410,8 @@ const TripDetails = () => {
     },
     [pageSize],
   );
-  // Fetch truck sheet names for dropdown
-  const fetchTruckSheetNames = useCallback(async () => {
-    setTruckSheetLoading(true);
-    try {
-      const response = await api.get("/trucksheet_names/names");
-      if (
-        response.data?.status === "success" &&
-        Array.isArray(response.data.data)
-      ) {
-        setTruckSheetOptions(
-          response.data.data.map((name) => ({
-            value: name,
-            label: name,
-          })),
-        );
-      } else {
-        throw new Error(response.data?.message || "Invalid response format.");
-      }
-    } catch (e) {
-      console.error("Error fetching truck sheet names:", e);
-      // Fallback to empty array
-      setTruckSheetOptions([]);
-    } finally {
-      setTruckSheetLoading(false);
-    }
-  }, []);
-  // Fetch vehicle names for dropdown
-  const fetchVehicleNames = useCallback(async () => {
-    setVehicleLoading(true);
-    try {
-      const response = await api.get("/vehicle_names");
-      if (
-        response.data?.status === "success" &&
-        Array.isArray(response.data.data)
-      ) {
-        setVehicleOptions(
-          response.data.data.map((vehicle) => ({
-            value: vehicle.vehicleNo || vehicle.name,
-            label: vehicle.vehicleNo || vehicle.name,
-          })),
-        );
-      } else {
-        throw new Error(response.data?.message || "Invalid response format.");
-      }
-    } catch (e) {
-      console.error("Error fetching vehicle names:", e);
-      // Fallback to empty array
-      setVehicleOptions([]);
-    } finally {
-      setVehicleLoading(false);
-    }
-  }, []);
-  // Fetch geofence data for source and destination dropdowns
-  const fetchGeofenceData = useCallback(async () => {
-    setGeofenceLoading(true);
-    try {
-      const response = await api.get("/geofence/geofence_names");
-      if (
-        response.data?.status === "success" &&
-        Array.isArray(response.data.data)
-      ) {
-        // Create source options
-        const sourceData = response.data.data;
-        setSourceOptions(
-          response.data.data.map((item) => ({
-            value: item.centerId,
-            label: `${item.centerName} (${item.centerId})`,
-          })),
-        );
-        // Create destination options
-        const destinationData = response.data.data;
-        setDestinationOptions(
-          response.data.data.map((item) => ({
-            value: item.centerId,
-            label: `${item.centerName} (${item.centerId})`,
-          })),
-        );
-      } else {
-        throw new Error(response.data?.message || "Invalid response format.");
-      }
-    } catch (e) {
-      console.error("Error fetching geofence data:", e);
-      // Fallback to empty arrays
-      setSourceOptions([]);
-      setDestinationOptions([]);
-    } finally {
-      setGeofenceLoading(false);
-    }
-  }, []);
 
-  // Fetch district data
+  // ── Static dropdowns ────────────────────────────────────────────────────────
   const fetchDistrictData = useCallback(async () => {
     setDistrictLoading(true);
     try {
@@ -2038,20 +2423,15 @@ const TripDetails = () => {
             label: d.name,
           })),
         );
-
-        // console.log("District data fetched:", response.data.data);
-      } else {
-        throw new Error(response.data?.message || "Invalid response format.");
       }
     } catch (e) {
       console.error("Error fetching district data:", e);
-      // Fallback to empty array
       setDistrictOptions([]);
     } finally {
       setDistrictLoading(false);
     }
   }, []);
-  // Fetch stages data for dropdown
+
   const fetchStages = useCallback(async () => {
     setStageLoading(true);
     try {
@@ -2066,34 +2446,21 @@ const TripDetails = () => {
             label: `${s.description}(${s.name})`,
           })),
         );
-      } else {
-        throw new Error(response.data?.message || "Invalid response format.");
       }
     } catch (e) {
       console.error("Error fetching stages:", e);
-      // Fallback to empty array
       setStageOptions([]);
     } finally {
       setStageLoading(false);
     }
   }, []);
-  // Fetch all dropdown data
-  const fetchInitialDropdowns = useCallback(async () => {
-    await Promise.all([
-      fetchTruckSheetNames(),
-      fetchVehicleNames(),
-      fetchGeofenceData(),
-      fetchDistrictData(),
-      fetchStages(),
-    ]);
-  }, [
-    fetchTruckSheetNames,
-    fetchVehicleNames,
-    fetchGeofenceData,
-    fetchDistrictData,
-    fetchStages,
-  ]);
-  // Initial load effect
+
+  // ── Init ────────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    fetchDistrictData();
+    fetchStages();
+  }, [fetchDistrictData, fetchStages]);
+
   useEffect(() => {
     const fromParam = searchParams.get("fromDate");
     const toParam = searchParams.get("toDate");
@@ -2123,47 +2490,24 @@ const TripDetails = () => {
     setSelectedDistrict(initialDistrict);
     setSelectedStageKey(initialStageKey);
 
-    // Fetch initial data
-    fetchFilteredTruckSheets(
-      {
-        fromDate: initialFrom,
-        toDate: initialTo,
-        status: initialStatus,
-        reachedTime: initialReachTime,
-        districtId: initialDistrict,
-        stageKey: initialStageKey,
-        search: searchTerm,
-      },
-      1,
-    );
+    if (!isInitialized.current) {
+      isInitialized.current = true;
+      fetchFilteredTruckSheets(
+        {
+          fromDate: initialFrom,
+          toDate: initialTo,
+          status: initialStatus,
+          reachedTime: initialReachTime,
+          districtId: initialDistrict,
+          stageKey: initialStageKey,
+          search: "",
+        },
+        1,
+      );
+    }
+  }, [searchParams, fetchFilteredTruckSheets]);
 
-    // Fetch dropdown options
-    fetchInitialDropdowns();
-  }, [searchParams, fetchFilteredTruckSheets, fetchInitialDropdowns]);
-  // Debounced search effect
-  // useEffect(() => {
-  //     const timerId = setTimeout(() => {
-  //         setCurrentPage(1);
-  //         const filters = {
-  //             fromDate,
-  //             toDate,
-  //             challanNo: selectedTruckSheet,
-  //             vehicleNo: selectedVehicle,
-  //             sourceId: selectedSource,
-  //             destinationId: selectedDestination,
-  //             status: selectedStatus,
-  //             reachedTime: selectedReachTime,
-  //             districtId: selectedDistrict,
-  //             search: searchTerm,
-  //         };
-  //         fetchFilteredTruckSheets(filters, 1);
-  //     }, 500);
-
-  //     return () => {
-  //         clearTimeout(timerId);
-  //     };
-  // }, [searchTerm]);
-  // Handle page change
+  // ── Pagination ──────────────────────────────────────────────────────────────
   const handlePageChange = useCallback(
     (newPage) => {
       setCurrentPage(newPage);
@@ -2199,19 +2543,15 @@ const TripDetails = () => {
       searchTerm,
     ],
   );
+
   const handleSubmitClick = () => {
     setCurrentPage(1);
+
     const newParams = new URLSearchParams(searchParams);
-    if (fromDate) {
-      newParams.set("fromDate", fromDate);
-    } else {
-      newParams.delete("fromDate");
-    }
-    if (toDate) {
-      newParams.set("toDate", toDate);
-    } else {
-      newParams.delete("toDate");
-    }
+    if (fromDate) newParams.set("fromDate", fromDate);
+    else newParams.delete("fromDate");
+    if (toDate) newParams.set("toDate", toDate);
+    else newParams.delete("toDate");
     if (selectedStatus) newParams.set("status", selectedStatus);
     else newParams.delete("status");
     if (selectedReachTime) newParams.set("reached_time", selectedReachTime);
@@ -2220,13 +2560,10 @@ const TripDetails = () => {
     else newParams.delete("districtId");
     if (selectedStageKey) newParams.set("stage_key", selectedStageKey);
     else newParams.delete("stage_key");
-    // If no dates, set showAll for persistence
-    if (!fromDate && !toDate) {
-      newParams.set("showAll", "true");
-    } else {
-      newParams.delete("showAll");
-    }
+    if (!fromDate && !toDate) newParams.set("showAll", "true");
+    else newParams.delete("showAll");
     setSearchParams(newParams);
+
     fetchFilteredTruckSheets(
       {
         fromDate,
@@ -2244,9 +2581,9 @@ const TripDetails = () => {
       1,
     );
   };
+
   const handleResetClick = () => {
-    const showAllParam = searchParams.get("showAll");
-    const isShowAll = showAllParam === "true";
+    const isShowAll = searchParams.get("showAll") === "true";
     setSelectedTruckSheet(null);
     setSelectedVehicle(null);
     setSelectedSource(null);
@@ -2257,6 +2594,7 @@ const TripDetails = () => {
     setSelectedStageKey(null);
     setSearchTerm("");
     setCurrentPage(1);
+
     let newParams;
     if (isShowAll) {
       setFromDate(null);
@@ -2272,96 +2610,89 @@ const TripDetails = () => {
       newParams.set("fromDate", today);
       newParams.set("toDate", today);
       fetchFilteredTruckSheets(
-        {
-          fromDate: today,
-          toDate: today,
-          search: "",
-        },
+        { fromDate: today, toDate: today, search: "" },
         1,
       );
     }
     setSearchParams(newParams);
   };
+
+  // AFTER
   const handleViewRoute = (tripId, sheet) => {
-    navigate("/tripreport", { state: { tripId, sheet } });
+    sessionStorage.setItem(`trip_${tripId}`, JSON.stringify(sheet));
+    window.open(`/tripreport?tripId=${encodeURIComponent(tripId)}`, "_blank");
   };
-  // Sorting (client-side on fetched data)
+
+  // ── Sorting ─────────────────────────────────────────────────────────────────
   const sortedSheets = useMemo(() => {
     let sortableItems = [...sheets];
     if (sortConfig.key !== null) {
       sortableItems.sort((a, b) => {
-        if (a[sortConfig.key] < b[sortConfig.key]) {
+        if (a[sortConfig.key] < b[sortConfig.key])
           return sortConfig.direction === "asc" ? -1 : 1;
-        }
-        if (a[sortConfig.key] > b[sortConfig.key]) {
+        if (a[sortConfig.key] > b[sortConfig.key])
           return sortConfig.direction === "asc" ? 1 : -1;
-        }
         return 0;
       });
     }
     return sortableItems;
   }, [sheets, sortConfig]);
-  // Pagination calculations based on API response
+
   const totalPages = Math.ceil(totalCount / pageSize);
   const startItem = (currentPage - 1) * pageSize + 1;
   const endItem = Math.min(currentPage * pageSize, totalCount);
+
   const getPageNumbers = useMemo(() => {
     const maxVisible = 5;
     const pages = [];
     if (totalPages <= maxVisible) {
-      // Show all pages if total <= maxVisible
-      for (let i = 1; i <= totalPages; i++) {
-        pages.push(i);
-      }
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
     } else {
-      // Sliding window logic
       let start = Math.max(1, currentPage - Math.floor((maxVisible - 1) / 2));
       let end = Math.min(totalPages, start + maxVisible - 1);
-      // Adjust start if needed to fit the window
-      if (end - start + 1 < maxVisible) {
+      if (end - start + 1 < maxVisible)
         start = Math.max(1, end - maxVisible + 1);
-      }
-      for (let i = start; i <= end; i++) {
-        pages.push(i);
-      }
+      for (let i = start; i <= end; i++) pages.push(i);
     }
     return pages;
   }, [currentPage, totalPages]);
-  // Excel Export (using current page data)
-  const handleExportExcel = () => {
-    const dataToExport = sortedSheets.map((sheet, index) => {
-      const status = sheet.status;
-      return {
-        "S.No": index + 1,
-        "Challan No": sheet.challanNo,
-        "Trip ID": sheet.trip_id || "-",
-        "Vehicle No": sheet.vehicleNo,
-        "Source ID": sheet.sourceId,
-        "Source Location": sheet.sourceLocation || "-",
-        "Destination ID": sheet.destinationId,
-        "Destination Location": sheet.destinationLocation || "-",
-        "Trip Start Time": formatDateTime(sheet.start_time),
-        "Trip End Time": formatDateTime(sheet.reach_time),
-        Status: status,
-        "ETA Duration": sheet.eta || "-",
-        "ETA Distance": formatDistance(sheet.route_distance),
-        "Total Distance (KM's)": sheet.total_kms,
-        "Total Duration (Hours) ": sheet.total_duration_hours,
-        Item: sheet.item,
-        Quantity: sheet.qty,
-        "Driver Name": sheet.driverName,
-        "Driver No": sheet.driverNo,
-      };
-    });
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "TruckSheets");
-    saveAs(
-      new Blob([XLSX.write(workbook, { bookType: "xlsx", type: "array" })]),
-      `TruckSheets_${getTodayDateString()}.xlsx`,
-    );
+
+  // ── Export ──────────────────────────────────────────────────────────────────
+  const handleExportExcel = async () => {
+    try {
+      setLoading(true);
+
+      const params = new URLSearchParams();
+      if (fromDate) params.append("fromdate", `${fromDate}T00:00:00`);
+      if (toDate) params.append("todate", `${toDate}T23:59:59`);
+      if (selectedTruckSheet) params.append("challanNo", selectedTruckSheet);
+      if (selectedVehicle) params.append("vehicleNo", selectedVehicle);
+      if (selectedSource) params.append("sourceId", selectedSource);
+      if (selectedDestination)
+        params.append("destinationId", selectedDestination);
+      if (selectedStatus) params.append("status", selectedStatus);
+      if (selectedReachTime) params.append("reached_time", selectedReachTime);
+      if (selectedDistrict) params.append("districtId", selectedDistrict);
+      if (selectedStageKey) params.append("stage_key", selectedStageKey);
+      if (searchTerm && searchTerm.trim()) params.append("search", searchTerm);
+
+      const response = await api.get(
+        `/trucksheet/trucksheet/export-excel?${params.toString()}`,
+        { responseType: "blob" },
+      );
+
+      const blob = new Blob([response.data], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      saveAs(blob, `TruckSheets_${getTodayDateString()}.xlsx`);
+    } catch (e) {
+      console.error("Export failed:", e);
+      toast.error("Failed to export Excel. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
-  // PDF Export (using current page data)
+
   const handleExportPDF = () => {
     const doc = new jsPDF({
       orientation: "landscape",
@@ -2391,32 +2722,34 @@ const TripDetails = () => {
         "Qty (Mt)",
         "Driver Name",
         "Driver No",
+        "Manual Close Reason",
+        "Manually Closed By",
+        "Route",
       ],
     ];
-    const rows = sortedSheets.map((sheet, index) => {
-      const status = sheet.status;
-      return [
-        index + 1,
-        sheet.challanNo,
-        sheet.trip_id || "-",
-        sheet.vehicleNo,
-        sheet.sourceId,
-        sheet.sourceLocation || "-",
-        sheet.destinationId,
-        sheet.destinationLocation || "-",
-        formatDateTime(sheet.start_time),
-        formatDateTime(sheet.reach_time),
-        status,
-        sheet.eta || "-",
-        formatDistance(sheet.route_distance),
-        sheet.total_kms,
-        sheet.total_duration_hours,
-        sheet.item,
-        sheet.qty,
-        sheet.driverName,
-        sheet.driverNo,
-      ];
-    });
+    const rows = sortedSheets.map((sheet, index) => [
+      index + 1,
+      sheet.challanNo,
+      sheet.trip_id || "-",
+      sheet.vehicleNo,
+      sheet.sourceId,
+      sheet.sourceLocation || "-",
+      sheet.destinationId,
+      sheet.destinationLocation || "-",
+      formatDateTime(sheet.start_time),
+      formatDateTime(sheet.reach_time),
+      sheet.status,
+      sheet.eta || "-",
+      formatDistance(sheet.route_distance),
+      sheet.total_kms,
+      sheet.total_duration_hours,
+      sheet.item,
+      sheet.qty,
+      sheet.driverName,
+      sheet.driverNo,
+      sheet.is_manually_closed ? sheet.manual_closure_reason || "-" : "-",
+      sheet.is_manually_closed ? sheet.manual_closed_by_name || "-" : "-",
+    ]);
     autoTable(doc, {
       head: headers,
       body: rows,
@@ -2427,7 +2760,8 @@ const TripDetails = () => {
     });
     doc.save(`TruckSheets_${getTodayDateString()}.pdf`);
   };
-  // Function to render rows with rowspan for Route column
+
+  // ── Row render ──────────────────────────────────────────────────────────────
   const renderPaginatedRows = useMemo(() => {
     if (sortedSheets.length === 0) return [];
     const rows = [];
@@ -2440,23 +2774,14 @@ const TripDetails = () => {
       const startTime = currentSheet.start_time ?? "unknown";
       const groupKey = `${vehicleNo}-${sourceId}-${stageKey}-${startTime}`;
 
-      // Calculate group size by looking ahead
       let groupSize = 0;
       for (let j = i; j < sortedSheets.length; j++) {
         const nextSheet = sortedSheets[j];
-        const nextVehicleNo = nextSheet.vehicleNo ?? "unknown";
-        const nextSourceId = nextSheet.sourceId ?? "unknown";
-        const nextStageKey = nextSheet.stage_key ?? "unknown";
-        const nextStartTime = nextSheet.start_time ?? "unknown";
-        const nextKey = `${nextVehicleNo}-${nextSourceId}-${nextStageKey}-${nextStartTime}`;
-        if (nextKey === groupKey) {
-          groupSize++;
-        } else {
-          break;
-        }
+        const nextKey = `${nextSheet.vehicleNo ?? "unknown"}-${nextSheet.sourceId ?? "unknown"}-${nextSheet.stage_key ?? "unknown"}-${nextSheet.start_time ?? "unknown"}`;
+        if (nextKey === groupKey) groupSize++;
+        else break;
       }
 
-      // Render first row of the group (with rowspan on Trip ID and Route td)
       const statusFirst = currentSheet.status;
       rows.push(
         <tr key={`group-${groupKey}-first-${currentSheet.id || i}`}>
@@ -2465,80 +2790,17 @@ const TripDetails = () => {
           <td rowSpan={groupSize}>{currentSheet.trip_id || "-"}</td>
           <td>{currentSheet.vehicleNo || "-"}</td>
           <td>{currentSheet.sourceId ?? "-"}</td>
-          <td>{currentSheet.sourceLocation || "-"}</td>
           <td>{currentSheet.destinationId ?? "-"}</td>
-          <td>{currentSheet.destinationLocation || "-"}</td>
           <td>{formatDateTime(currentSheet.start_time)}</td>
           <td>{formatDateTime(currentSheet.reach_time)}</td>
           <td>
-            <span
-              className="d-inline-flex align-items-center px-2 py-1 rounded-pill"
-              style={{
-                backgroundColor:
-                  statusFirst == "running" ? "#e6f4ea" : "#fdecea",
-                color: statusFirst == "running" ? "#b3261e" : "#188038",
-                fontSize: "12px",
-                fontWeight: 600,
-              }}
-            >
-              <span
-                style={{
-                  width: "8px",
-                  height: "8px",
-                  backgroundColor:
-                    statusFirst == "running" ? "#b3261e" : "#188038",
-                  borderRadius: "50%",
-                  marginRight: "6px",
-                }}
-              ></span>
-              {statusFirst == "running" ? "Running" : "Completed"}
-            </span>
-          </td>
-          <td>{currentSheet.eta || "-"}</td>
-          <td>{formatDistance(currentSheet.route_distance)}</td>
-          <td>{currentSheet.total_kms || "-"}</td>
-          <td>{formatToHHMMSS(currentSheet.total_duration_hours)}</td>
-          <td>{currentSheet.item || "-"}</td>
-          <td>{currentSheet.qty ?? "-"}</td>
-          <td>{currentSheet.driverName || "-"}</td>
-          <td>{currentSheet.driverNo || "-"}</td>
-          <td rowSpan={groupSize}>
-            <button
-              className="btn btn-sm btn-outline-primary"
-              title="View Route"
-              onClick={() =>
-                handleViewRoute(currentSheet.trip_id, currentSheet)
-              }
-            >
-              <i className="bx bx-map-alt"></i>
-            </button>
-          </td>
-        </tr>,
-      );
-
-      // Render subsequent rows in the group (without Trip ID and Route td)
-      for (let k = 1; k < groupSize; k++) {
-        const subSheet = sortedSheets[i + k];
-        const statusSub = subSheet.status;
-        rows.push(
-          <tr key={`group-${groupKey}-sub-${k}-${subSheet.id || i + k}`}>
-            <td>{startItem + i + k}</td>
-            <td>{subSheet.challanNo || "-"}</td>
-            {/* Skip Trip ID td */}
-            <td>{subSheet.vehicleNo || "-"}</td>
-            <td>{subSheet.sourceId ?? "-"}</td>
-            <td>{subSheet.sourceLocation || "-"}</td>
-            <td>{subSheet.destinationId ?? "-"}</td>
-            <td>{subSheet.destinationLocation || "-"}</td>
-            <td>{formatDateTime(subSheet.start_time)}</td>
-            <td>{formatDateTime(subSheet.reach_time)}</td>
-            <td>
+            <div className="d-flex flex-column align-items-start gap-1">
               <span
                 className="d-inline-flex align-items-center px-2 py-1 rounded-pill"
                 style={{
                   backgroundColor:
-                    statusSub == "running" ? "#e6f4ea" : "#fdecea",
-                  color: statusSub == "running" ? "#b3261e" : "#188038",
+                    statusFirst === "running" ? "#fff4e5" : "#e6f4ea",
+                  color: statusFirst === "running" ? "#b3261e" : "#188038",
                   fontSize: "12px",
                   fontWeight: 600,
                 }}
@@ -2548,23 +2810,145 @@ const TripDetails = () => {
                     width: "8px",
                     height: "8px",
                     backgroundColor:
-                      statusSub == "running" ? "#b3261e" : "#188038",
+                      statusFirst === "running" ? "#b3261e" : "#188038",
                     borderRadius: "50%",
                     marginRight: "6px",
                   }}
-                ></span>
-                {statusSub == "running" ? "Running" : "Completed"}
+                />
+                {statusFirst === "running" ? "Running" : "Completed"}
               </span>
+              {/* {currentSheet.is_manually_closed && (
+                <span
+                  className="d-inline-flex align-items-center gap-1 rounded"
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    padding: "2px 6px",
+                    color: "#b3261e",
+                    backgroundColor: "#fdecea",
+                    border: "1px solid #f5c2c7",
+                  }}
+                >
+                  Manually Closed
+                </span>
+              )} */}
+            </div>
+          </td>
+          {/* Actions */}
+          <td rowSpan={groupSize}>
+            <div className="d-flex flex-column gap-1 align-items-center">
+              <button
+                className="btn btn-sm btn-outline-primary"
+                title="View Route"
+                onClick={() =>
+                  handleViewRoute(currentSheet.trip_id, currentSheet)
+                }
+              >
+                <i className="bx bx-map-alt"></i>
+              </button>
+            </div>
+          </td>
+          <td>
+            <div className="d-flex flex-column gap-1 align-items-center">
+              <button
+                className="btn btn-sm btn-outline-info"
+                onClick={() => setViewMoreSheet(currentSheet)}
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  padding: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  position: "relative",
+                }}
+                onMouseEnter={(e) => {
+                  const tip = e.currentTarget.querySelector(".vmore-tip");
+                  if (tip) tip.style.opacity = "1";
+                }}
+                onMouseLeave={(e) => {
+                  const tip = e.currentTarget.querySelector(".vmore-tip");
+                  if (tip) tip.style.opacity = "0";
+                }}
+              >
+                <i className="bx bx-info-circle" style={{ fontSize: "15px" }} />
+                <span
+                  className="vmore-tip"
+                  style={{
+                    position: "absolute",
+                    bottom: "110%",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    backgroundColor: "#333",
+                    color: "#fff",
+                    fontSize: "11px",
+                    padding: "3px 8px",
+                    borderRadius: "4px",
+                    whiteSpace: "nowrap",
+                    pointerEvents: "none",
+                    opacity: 0,
+                    transition: "opacity 0.15s ease",
+                    zIndex: 9999,
+                  }}
+                >
+                  View More
+                </span>
+              </button>
+            </div>
+          </td>
+        </tr>,
+      );
+
+      for (let k = 1; k < groupSize; k++) {
+        const subSheet = sortedSheets[i + k];
+        const statusSub = subSheet.status;
+        rows.push(
+          <tr key={`group-${groupKey}-sub-${k}-${subSheet.id || i + k}`}>
+            <td>{startItem + i + k}</td>
+            <td>{subSheet.challanNo || "-"}</td>
+            <td>{subSheet.vehicleNo || "-"}</td>
+            <td>{subSheet.sourceId ?? "-"}</td>
+            <td>{subSheet.destinationId ?? "-"}</td>
+            <td>{formatDateTime(subSheet.start_time)}</td>
+            <td>{formatDateTime(subSheet.reach_time)}</td>
+            <td>
+              <div className="d-flex align-items-center gap-2">
+                <span
+                  className="d-inline-flex align-items-center px-2 py-1 rounded-pill"
+                  style={{
+                    backgroundColor:
+                      statusSub === "running" ? "#fff4e5" : "#e6f4ea",
+                    color: statusSub === "running" ? "#b3261e" : "#188038",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "8px",
+                      height: "8px",
+                      backgroundColor:
+                        statusSub === "running" ? "#b3261e" : "#188038",
+                      borderRadius: "50%",
+                      marginRight: "6px",
+                    }}
+                  />
+                  {statusSub === "running" ? "Running" : "Completed"}
+                </span>
+                {subSheet.is_manually_closed && (
+                  <span
+                    title="Manually closed"
+                    style={{
+                      fontSize: "16px",
+                      color: "#b3261e",
+                    }}
+                  >
+                    ⚠
+                  </span>
+                )}
+              </div>
             </td>
-            <td>{subSheet.eta || "-"}</td>
-            <td>{formatDistance(subSheet.route_distance)}</td>
-            <td>{subSheet.total_kms || "-"}</td>
-            <td>{formatToHHMMSS(subSheet.total_duration_hours)}</td>
-            <td>{subSheet.item || "-"}</td>
-            <td>{subSheet.qty ?? "-"}</td>
-            <td>{subSheet.driverName || "-"}</td>
-            <td>{subSheet.driverNo || "-"}</td>
-            {/* No <td> for Trip ID or Route - the previous ones span */}
+            {/* No action cell — covered by rowSpan of the first row */}
           </tr>,
         );
       }
@@ -2572,11 +2956,14 @@ const TripDetails = () => {
     }
     return rows;
   }, [sortedSheets, startItem, handleViewRoute]);
+
+  // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className="dashboard-container mb-5">
       <div className="p-3 mb-5">
-        {/* Filter Section */}
+        {/* ── Filter Bar ── */}
         <div className="row mb-3 g-2 align-items-center justify-content-start p-3 border rounded bg-light">
+          {/* From Date */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">From Date</label>
             <input
@@ -2587,6 +2974,8 @@ const TripDetails = () => {
               onChange={(e) => setFromDate(e.target.value)}
             />
           </div>
+
+          {/* To Date */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">To Date</label>
             <input
@@ -2597,11 +2986,15 @@ const TripDetails = () => {
               onChange={(e) => setToDate(e.target.value)}
             />
           </div>
+
+          {/* Challan Type (Stage) - static */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Challan Type</label>
             <Select
               options={stageOptions}
-              value={stageOptions.find((o) => o.value === selectedStageKey)}
+              value={
+                stageOptions.find((o) => o.value === selectedStageKey) || null
+              }
               onChange={(opt) => setSelectedStageKey(opt?.value ?? null)}
               isClearable
               isSearchable
@@ -2611,71 +3004,126 @@ const TripDetails = () => {
               isLoading={stageLoading}
             />
           </div>
+
+          {/* Challan No */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Challan No</label>
             <Select
-              options={truckSheetOptions}
-              value={truckSheetOptions.find(
-                (o) => o.value === selectedTruckSheet,
-              )}
+              options={challanSearch.options}
+              value={
+                selectedTruckSheet
+                  ? { value: selectedTruckSheet, label: selectedTruckSheet }
+                  : null
+              }
               onChange={(opt) => setSelectedTruckSheet(opt?.value ?? null)}
+              onInputChange={challanSearch.onInputChange}
+              inputValue={challanSearch.inputValue}
+              isLoading={challanSearch.isLoading}
               isClearable
               isSearchable
-              placeholder="All"
+              filterOption={null}
+              placeholder="Type to search…"
+              noOptionsMessage={challanSearch.noOptionsMessage}
+              loadingMessage={() => "Searching…"}
               styles={customSelectStyles}
               classNamePrefix="challan-select"
-              isLoading={truckSheetLoading}
             />
           </div>
+
+          {/* Vehicle No */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Vehicle No</label>
             <Select
-              options={vehicleOptions}
-              value={vehicleOptions.find((o) => o.value === selectedVehicle)}
+              options={vehicleSearch.options}
+              value={
+                selectedVehicle
+                  ? { value: selectedVehicle, label: selectedVehicle }
+                  : null
+              }
               onChange={(opt) => setSelectedVehicle(opt?.value ?? null)}
+              onInputChange={vehicleSearch.onInputChange}
+              inputValue={vehicleSearch.inputValue}
+              isLoading={vehicleSearch.isLoading}
               isClearable
               isSearchable
-              placeholder="All"
+              filterOption={null}
+              placeholder="Type to search…"
+              noOptionsMessage={vehicleSearch.noOptionsMessage}
+              loadingMessage={() => "Searching…"}
               styles={customSelectStyles}
               classNamePrefix="vehicle-select"
-              isLoading={vehicleLoading}
             />
           </div>
+
+          {/* Source ID */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Source ID</label>
             <Select
-              options={sourceOptions}
-              value={sourceOptions.find((o) => o.value === selectedSource)}
+              options={sourceSearch.options}
+              value={
+                selectedSource
+                  ? sourceSearch.options.find(
+                      (o) => o.value === selectedSource,
+                    ) || {
+                      value: selectedSource,
+                      label: selectedSource,
+                    }
+                  : null
+              }
               onChange={(opt) => setSelectedSource(opt?.value ?? null)}
+              onInputChange={sourceSearch.onInputChange}
+              inputValue={sourceSearch.inputValue}
+              isLoading={sourceSearch.isLoading}
               isClearable
               isSearchable
-              placeholder="All"
+              filterOption={null}
+              placeholder="Type to search…"
+              noOptionsMessage={sourceSearch.noOptionsMessage}
+              loadingMessage={() => "Searching…"}
               styles={customSelectStyles}
               classNamePrefix="source-select"
-              isLoading={geofenceLoading}
             />
           </div>
+
+          {/* Destination ID */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Destination ID</label>
             <Select
-              options={destinationOptions}
-              value={destinationOptions.find(
-                (o) => o.value === selectedDestination,
-              )}
+              options={destinationSearch.options}
+              value={
+                selectedDestination
+                  ? destinationSearch.options.find(
+                      (o) => o.value === selectedDestination,
+                    ) || {
+                      value: selectedDestination,
+                      label: selectedDestination,
+                    }
+                  : null
+              }
               onChange={(opt) => setSelectedDestination(opt?.value ?? null)}
+              onInputChange={destinationSearch.onInputChange}
+              inputValue={destinationSearch.inputValue}
+              isLoading={destinationSearch.isLoading}
               isClearable
               isSearchable
-              placeholder="All"
+              filterOption={null}
+              placeholder="Type to search…"
+              noOptionsMessage={destinationSearch.noOptionsMessage}
+              loadingMessage={() => "Searching…"}
               styles={customSelectStyles}
               classNamePrefix="destination-select"
-              isLoading={geofenceLoading}
             />
           </div>
+
+          {/* District */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">District</label>
             <Select
               options={districtOptions}
-              value={districtOptions.find((o) => o.value === selectedDistrict)}
+              value={
+                districtOptions.find((o) => o.value === selectedDistrict) ||
+                null
+              }
               onChange={(opt) => setSelectedDistrict(opt?.value ?? null)}
               isClearable
               isSearchable
@@ -2685,11 +3133,15 @@ const TripDetails = () => {
               isLoading={districtLoading}
             />
           </div>
+
+          {/* Status */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Status</label>
             <Select
               options={statusOptions}
-              value={statusOptions.find((o) => o.value === selectedStatus)}
+              value={
+                statusOptions.find((o) => o.value === selectedStatus) || null
+              }
               onChange={(opt) => setSelectedStatus(opt?.value ?? null)}
               isClearable
               isSearchable
@@ -2698,13 +3150,16 @@ const TripDetails = () => {
               classNamePrefix="status-select"
             />
           </div>
+
+          {/* Reach Time */}
           <div className="col-md-2">
             <label className="form-label fs-12 fw-bold">Reach Time</label>
             <Select
               options={reachTimeOptions}
-              value={reachTimeOptions.find(
-                (o) => o.value === selectedReachTime,
-              )}
+              value={
+                reachTimeOptions.find((o) => o.value === selectedReachTime) ||
+                null
+              }
               onChange={(opt) => setSelectedReachTime(opt?.value ?? null)}
               isClearable
               isSearchable
@@ -2715,7 +3170,8 @@ const TripDetails = () => {
             />
           </div>
 
-          <div className="col-md-2 d-flex gap-1 align-items-end mt-3 ">
+          {/* Submit / Reset */}
+          <div className="col-md-2 d-flex gap-1 align-items-end mt-3">
             <button
               className="btn btn-primary btn-sm mt-4"
               onClick={handleSubmitClick}
@@ -2731,7 +3187,8 @@ const TripDetails = () => {
             </button>
           </div>
         </div>
-        {/* Export & Search */}
+
+        {/* ── Table Card ── */}
         <div className="row g-2 mb-3 p-3 bg-light rounded border mb-10">
           <div className="d-flex justify-content-between align-items-center mb-2">
             <div className="d-flex gap-2">
@@ -2742,29 +3199,9 @@ const TripDetails = () => {
               >
                 <i className="bx bxs-spreadsheet me-1"></i> Excel
               </button>
-              <button
-                onClick={handleExportPDF}
-                className="btn btn-danger btn-sm"
-                disabled={loading || sortedSheets.length === 0}
-              >
-                <i className="bx bxs-file-pdf me-1"></i> PDF
-              </button>
             </div>
-            {/* <div className="d-flex gap-2">
-                            <div style={{ minWidth: 200 }}>
-                                <input
-                                    type="text"
-                                    className="form-control form-control-sm"
-                                    placeholder="Search ..."
-                                    value={searchTerm}
-                                    onChange={(e) => {
-                                        setSearchTerm(e.target.value);
-                                    }}
-                                />
-                            </div>
-                        </div> */}
           </div>
-          {/* Table */}
+
           <div className="card1">
             <div className="table-responsive">
               <table className="table table-bordered table-striped table-hover mb-0">
@@ -2797,22 +3234,9 @@ const TripDetails = () => {
                     </th>
                     <th
                       style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("sourceLocation")}
-                    >
-                      Source Location {getSortIndicator("sourceLocation")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
                       onClick={() => handleSort("destinationId")}
                     >
                       Destination ID {getSortIndicator("destinationId")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("destinationLocation")}
-                    >
-                      Destination Location{" "}
-                      {getSortIndicator("destinationLocation")}
                     </th>
                     <th
                       style={{ cursor: "pointer" }}
@@ -2832,62 +3256,14 @@ const TripDetails = () => {
                     >
                       Status {getSortIndicator("status")}
                     </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("eta")}
-                    >
-                      ETA Duration {getSortIndicator("eta")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("route_distance")}
-                    >
-                      ETA Distance {getSortIndicator("route_distance")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("total_kms")}
-                    >
-                      Total Distance (KM's) {getSortIndicator("total_kms")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("total_duration_hours")}
-                    >
-                      Total Duration (Hours){" "}
-                      {getSortIndicator("total_duration_hours")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("item")}
-                    >
-                      Item {getSortIndicator("item")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("qty")}
-                    >
-                      Qty (Mt) {getSortIndicator("qty")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("driverName")}
-                    >
-                      Driver Name {getSortIndicator("driverName")}
-                    </th>
-                    <th
-                      style={{ cursor: "pointer" }}
-                      onClick={() => handleSort("driverNo")}
-                    >
-                      Driver No {getSortIndicator("driverNo")}
-                    </th>
-                    <th>Route</th>
+                    <th>Track</th>
+                    <th>Info</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan="20" className="text-center py-4">
+                      <td colSpan={10} className="text-center py-4">
                         <img
                           src={LoaderGif}
                           alt="Loading..."
@@ -2897,7 +3273,7 @@ const TripDetails = () => {
                     </tr>
                   ) : error ? (
                     <tr>
-                      <td colSpan="20" className="text-center py-4 text-danger">
+                      <td colSpan={10} className="text-center py-4 text-danger">
                         Error: {error}
                       </td>
                     </tr>
@@ -2905,7 +3281,7 @@ const TripDetails = () => {
                     renderPaginatedRows
                   ) : (
                     <tr>
-                      <td colSpan="20" className="text-center py-4">
+                      <td colSpan={10} className="text-center py-4">
                         No records found.
                       </td>
                     </tr>
@@ -2914,6 +3290,7 @@ const TripDetails = () => {
               </table>
             </div>
           </div>
+
           {/* Pagination */}
           {!loading && totalCount > 0 && (
             <div className="d-flex justify-content-between align-items-center mt-3">
@@ -2943,11 +3320,7 @@ const TripDetails = () => {
                         pno <= totalPages && (
                           <button
                             key={pno}
-                            className={`btn btn-sm ${
-                              pno === currentPage
-                                ? "btn-primary"
-                                : "btn-outline-primary"
-                            }`}
+                            className={`btn btn-sm ${pno === currentPage ? "btn-primary" : "btn-outline-primary"}`}
                             onClick={() => handlePageChange(pno)}
                           >
                             {pno}
@@ -2965,11 +3338,7 @@ const TripDetails = () => {
                     {getPageNumbers.slice(2, -2).map((pno) => (
                       <button
                         key={pno}
-                        className={`btn btn-sm ${
-                          pno === currentPage
-                            ? "btn-primary"
-                            : "btn-outline-primary"
-                        }`}
+                        className={`btn btn-sm ${pno === currentPage ? "btn-primary" : "btn-outline-primary"}`}
                         onClick={() => handlePageChange(pno)}
                       >
                         {pno}
@@ -2988,11 +3357,7 @@ const TripDetails = () => {
                         pno > 2 && (
                           <button
                             key={pno}
-                            className={`btn btn-sm ${
-                              pno === currentPage
-                                ? "btn-primary"
-                                : "btn-outline-primary"
-                            }`}
+                            className={`btn btn-sm ${pno === currentPage ? "btn-primary" : "btn-outline-primary"}`}
                             onClick={() => handlePageChange(pno)}
                           >
                             {pno}
@@ -3015,8 +3380,18 @@ const TripDetails = () => {
           )}
         </div>
       </div>
+
+      {/* ── View More Modal ── */}
+      {viewMoreSheet && (
+        <ViewMoreModal
+          sheet={viewMoreSheet}
+          onClose={() => setViewMoreSheet(null)}
+        />
+      )}
+
       <Footer />
     </div>
   );
 };
+
 export default TripDetails;

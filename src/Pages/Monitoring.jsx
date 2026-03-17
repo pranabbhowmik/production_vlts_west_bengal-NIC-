@@ -1593,6 +1593,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "boxicons/css/boxicons.min.css";
 import Select from "react-select";
+import ReactPaginate from "react-paginate";
 import "../styles/Monitoring.css";
 import Footer from "../Components/Footer";
 import axios from "axios";
@@ -1612,7 +1613,7 @@ const getAddress = async (lat, lng) => {
         headers: {
           "User-Agent": "MyTrackingApp/1.0",
         },
-      }
+      },
     );
     const data = await response.json();
     return data.display_name || "Unknown location";
@@ -1649,9 +1650,7 @@ const stopIcon = L.icon({
 
 // Decide icon using ignition only
 const getVehicleIcon = (vehicle) => {
-  return isVehicleOnline(vehicle.lastUpdate)
-    ? truckIcon // online icon (green)
-    : stopIcon; // offline icon (red)
+  return isVehicleOnline(vehicle.lastUpdate) ? truckIcon : stopIcon;
 };
 
 // Leaflet default icon fix
@@ -1702,7 +1701,7 @@ const MapTypeControl = ({ onMapTypeChange }) => {
   useEffect(() => {
     const controlDiv = L.DomUtil.create(
       "div",
-      "leaflet-control leaflet-control-custom"
+      "leaflet-control leaflet-control-custom",
     );
     controlDiv.innerHTML =
       '<span style="cursor:pointer; font-size:1rem; background-color:#ffffff; border:2px solid rgba(0,0,0,0.2); border-radius:5px; padding:4px;">🗺️</span>';
@@ -1777,9 +1776,7 @@ const PlaybackControl = ({
   return (
     <div className="d-flex align-items-center gap-2">
       <button
-        className={`btn btn-sm ${
-          isPlaying ? "btn-outline-secondary" : "btn-primary"
-        }`}
+        className={`btn btn-sm ${isPlaying ? "btn-outline-secondary" : "btn-primary"}`}
         onClick={() => onPlayPause(vehicleId)}
         disabled={!trackData.length}
       >
@@ -1813,14 +1810,8 @@ const PlaybackControl = ({
             minWidth: "100px",
             fontSize: "12px",
           }),
-          menu: (provided) => ({
-            ...provided,
-            zIndex: 10000,
-          }),
-          option: (provided) => ({
-            ...provided,
-            fontSize: "12px",
-          }),
+          menu: (provided) => ({ ...provided, zIndex: 10000 }),
+          option: (provided) => ({ ...provided, fontSize: "12px" }),
         }}
         placeholder="Select Speed"
       />
@@ -1856,25 +1847,25 @@ const MapWithResizeAndPlayback = ({
   const layers = {
     openstreetmap: L.tileLayer(
       "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { attribution: "" }
+      { attribution: "" },
     ),
     esri: L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "© " }
+      { attribution: "© " },
     ),
     opentopomap: L.tileLayer(
       "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-      { attribution: "© " }
+      { attribution: "© " },
     ),
     carto_voyager: L.tileLayer(
       "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-      { attribution: "© " }
+      { attribution: "© " },
     ),
   };
 
   useEffect(() => {
     Object.values(layers).forEach(
-      (layer) => map.hasLayer(layer) && map.removeLayer(layer)
+      (layer) => map.hasLayer(layer) && map.removeLayer(layer),
     );
     layers[mapType].addTo(map);
   }, [mapType, map]);
@@ -1903,7 +1894,6 @@ const MapWithResizeAndPlayback = ({
         !endPoint.latitude ||
         !endPoint.longitude
       ) {
-        console.warn("Invalid track data for animation:", startPoint, endPoint);
         setCurrentIndices((prev) => ({
           ...prev,
           [vehicleId]: prev[vehicleId] + 1,
@@ -1916,7 +1906,7 @@ const MapWithResizeAndPlayback = ({
       const timeDiff = endTime - startTime;
       const steps = Math.max(
         10,
-        Math.floor((timeDiff / playbackSpeeds[vehicleId]) * 10)
+        Math.floor((timeDiff / playbackSpeeds[vehicleId]) * 10),
       );
 
       let step = 0;
@@ -1927,10 +1917,7 @@ const MapWithResizeAndPlayback = ({
           setCurrentIndices((prev) => {
             const nextIndex = (prev[vehicleId] || 0) + 1;
             if (nextIndex >= trackData.length - 1) {
-              setIsPlaying((prev) => ({
-                ...prev,
-                [vehicleId]: false,
-              }));
+              setIsPlaying((prev) => ({ ...prev, [vehicleId]: false }));
               return prev;
             }
             return { ...prev, [vehicleId]: nextIndex };
@@ -2030,10 +2017,9 @@ const MapWithResizeAndPlayback = ({
 const isVehicleOnline = (lastUpdate) => {
   if (!lastUpdate) return false;
   const diffMin = (Date.now() - new Date(lastUpdate).getTime()) / 60000;
-  return diffMin <= 10; // online if <= 10min
+  return diffMin <= 10;
 };
 
-// Debounce function
 const debounce = (func, delay) => {
   let timeout;
   return function () {
@@ -2053,11 +2039,11 @@ const StatusIcon = ({ ignition }) => {
   const getIconColor = () => {
     switch (ignition) {
       case 1:
-        return "#28a745"; // Green - Ignition ON / Online
+        return "#28a745";
       case 0:
-        return "#dc3545"; // Red - Ignition OFF / Offline
+        return "#dc3545";
       default:
-        return "#6c757d"; // Grey - Unknown
+        return "#6c757d";
     }
   };
 
@@ -2145,7 +2131,7 @@ const VehicleDetailsCard = ({
 
   return (
     <div
-      className="vehicle-details-card "
+      className="vehicle-details-card"
       style={{
         position: "fixed",
         left: `${left}px`,
@@ -2170,13 +2156,7 @@ const VehicleDetailsCard = ({
             {vehicle.name}
           </h5>
         </div>
-        <div
-          style={{
-            fontSize: "12px",
-            color: "#888",
-            marginBottom: "6px",
-          }}
-        >
+        <div style={{ fontSize: "12px", color: "#888", marginBottom: "6px" }}>
           {vehicle.lastUpdate ? formatDMYHMS(vehicle.lastUpdate) : "No data"}
         </div>
       </div>
@@ -2220,9 +2200,20 @@ const VehicleDetailsCard = ({
           </tr>
         </tbody>
       </table>
+      {vehicle.trip_id && (
+        <p style={{ marginBottom: "4px", marginTop: "6px" }}>
+          <strong>Trip ID:</strong>{" "}
+          <span style={{ color: "#28a745", fontWeight: "600" }}>
+            {vehicle.trip_id}
+          </span>
+        </p>
+      )}
     </div>
   );
 };
+
+// ─── PAGINATION CONSTANTS ────────────────────────────────────────────────────
+const PAGE_LIMIT = 20;
 
 const Monitoring = () => {
   const navigate = useNavigate();
@@ -2260,9 +2251,19 @@ const Monitoring = () => {
   const [mapType, setMapType] = useState("openstreetmap");
   const [selectedGroup, setSelectedGroup] = useState("All Groups");
 
+  // ─── PAGINATION STATE ──────────────────────────────────────────────────────
+  const [currentPage, setCurrentPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalItems, setTotalItems] = useState(0);
+  const [isPaginationLoading, setIsPaginationLoading] = useState(false);
+
   const markersRef = useRef({});
   const mapRef = useRef(null);
   const containerRef = useRef(null);
+
+  // ─── SEARCH DEBOUNCE REF ───────────────────────────────────────────────────
+  const searchDebounceRef = useRef(null);
+
   const [apiToken, setApiToken] = useState("");
 
   const defaultCoords = { lat: 22.832075, lng: 82.806953 };
@@ -2297,7 +2298,7 @@ const Monitoring = () => {
         label: `${group.name} (${group.device_count || 0})`,
       })),
     ],
-    [vehicleGroups]
+    [vehicleGroups],
   );
 
   const statusOptions = useMemo(
@@ -2306,7 +2307,7 @@ const Monitoring = () => {
       { value: "Online", label: "Online" },
       { value: "Offline", label: "Offline" },
     ],
-    []
+    [],
   );
 
   const formatDate = (date) => {
@@ -2331,29 +2332,56 @@ const Monitoring = () => {
     if (token) setApiToken(token);
   }, []);
 
-  const fetchVehicles = async (isInitial = false) => {
+  // ─── FETCH VEHICLES WITH PAGINATION + SEARCH ───────────────────────────────
+  // - isInitial: show full-page spinner, reset groups
+  // - page: 1-indexed API page
+  // - search: vehicle number search string sent to the API
+  const fetchVehicles = async (isInitial = false, page = 1, search = "") => {
     if (isInitial) setIsLoading(true);
+    else setIsPaginationLoading(true);
+
     try {
-      const params = { group_id: "", device_id: "" };
+      const params = {
+        group_id: "",
+        device_id: "",
+        page,
+        limit: PAGE_LIMIT,
+      };
+
+      // ── Pass search param to API when user has typed something ──
+      if (search && search.trim()) {
+        params.search = search.trim();
+      }
+
       if (selectedStatus && selectedStatus !== "All Status") {
         params.status = selectedStatus.toLowerCase();
       }
-      const response = await api.get("vehicle_tracking/tracking", {
-        params,
-      });
+
+      const response = await api.get("vehicle_tracking/tracking", { params });
 
       if (response.data.status !== "success" || !response.data.data) {
         throw new Error(
-          response.data?.message || "Invalid API response structure"
+          response.data?.message || "Invalid API response structure",
         );
       }
 
-      const apiData = response.data.data;
-      const groups = Object.keys(apiData).map((groupName) => ({
-        name: groupName,
-        device_count: apiData[groupName]?.device_count || 0,
-      }));
-      setVehicleGroups(groups);
+      // ── Update pagination meta from API response ──
+      const pagination = response.data.data.pagination;
+      if (pagination) {
+        setTotalPages(pagination.total_pages || 0);
+        setTotalItems(pagination.total_items || 0);
+      }
+
+      const apiData = response.data.data.grouped || response.data.data;
+
+      // Build groups only on initial load or page 1 (without active search)
+      if ((isInitial || page === 1) && !search.trim()) {
+        const groups = Object.keys(apiData).map((groupName) => ({
+          name: groupName,
+          device_count: apiData[groupName]?.device_count || 0,
+        }));
+        setVehicleGroups(groups);
+      }
 
       const vehicleMap = new Map();
 
@@ -2368,7 +2396,7 @@ const Monitoring = () => {
 
               if (trackingData && trackingData.msg_timestamp) {
                 const lastUpdateTime = new Date(
-                  trackingData.msg_timestamp
+                  trackingData.msg_timestamp,
                 ).getTime();
                 const currentTime = Date.now();
                 const timeDiffInSeconds = (currentTime - lastUpdateTime) / 1000;
@@ -2389,6 +2417,7 @@ const Monitoring = () => {
                 ...device,
                 group: groupName,
                 status,
+                trip_id: device.trip_id || null,
                 lat: hasValidCoords
                   ? parseFloat(trackingData.position_latitude)
                   : defaultCoords.lat,
@@ -2411,7 +2440,7 @@ const Monitoring = () => {
         }
       }
 
-      let allProcessedDevices = Array.from(vehicleMap.values());
+      const allProcessedDevices = Array.from(vehicleMap.values());
       setAllVehicles(allProcessedDevices);
 
       if (isInitial) {
@@ -2419,13 +2448,23 @@ const Monitoring = () => {
         setSelectAll(false);
       }
 
-      if (isInitial) setIsLoading(false);
       setError(null);
     } catch (err) {
       setError(err.message || "Error fetching vehicles");
-      if (isInitial) setIsLoading(false);
       console.error("Error fetching vehicles:", err);
+    } finally {
+      if (isInitial) setIsLoading(false);
+      else setIsPaginationLoading(false);
     }
+  };
+
+  // ─── HANDLE PAGE CHANGE ────────────────────────────────────────────────────
+  const handlePageChange = ({ selected }) => {
+    setCurrentPage(selected);
+    // Pass current searchQuery so the API keeps filtering on page change
+    fetchVehicles(false, selected + 1, searchQuery);
+    setSelectedVehicles([]);
+    setSelectAll(false);
   };
 
   const fetchAddressIfNeeded = useCallback(
@@ -2439,41 +2478,52 @@ const Monitoring = () => {
         const fetchedAddress = await getAddress(vehicle.lat, vehicle.lng);
         setAllVehicles((prevVehicles) =>
           prevVehicles.map((v) =>
-            v.id === vehicleId ? { ...v, address: fetchedAddress } : v
-          )
+            v.id === vehicleId ? { ...v, address: fetchedAddress } : v,
+          ),
         );
       }
     },
-    [allVehicles, defaultCoords.lat]
+    [allVehicles, defaultCoords.lat],
   );
 
+  // ─── INITIAL LOAD + AUTO-REFRESH ───────────────────────────────────────────
+  // Re-runs when selectedStatus changes (status filter from dropdown).
+  // Search is handled separately via the debounced handler below.
   useEffect(() => {
-    fetchVehicles(true);
-    const interval = setInterval(() => fetchVehicles(false), 30000);
-    return () => clearInterval(interval);
+    setCurrentPage(0);
+    fetchVehicles(true, 1, searchQuery);
+
+    const interval = setInterval(
+      () => fetchVehicles(false, currentPage + 1, searchQuery),
+      30000,
+    );
+
+    return () => {
+      clearInterval(interval);
+      // Clean up any pending debounce on unmount
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
   }, [selectedStatus]);
 
+  // ─── FILTERED VEHICLES (local group filter only) ───────────────────────────
+  // Vehicle name search is now handled server-side via the API.
+  // Only the group dropdown is still filtered locally because the API
+  // already returns grouped data and an extra round-trip is unnecessary.
   const filteredVehicles = useMemo(() => {
     let filtered = [...allVehicles];
+
     if (selectedGroup && selectedGroup !== "All Groups") {
       filtered = filtered.filter((vehicle) => vehicle.group === selectedGroup);
     }
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (vehicle) =>
-          vehicle.name.toLowerCase().includes(query) ||
-          (vehicle.group && vehicle.group.toLowerCase().includes(query))
-      );
-    }
+
     return sortVehicles(filtered);
-  }, [allVehicles, selectedGroup, searchQuery]);
+  }, [allVehicles, selectedGroup]);
 
   useEffect(() => {
     setVisibleVehicles(filteredVehicles);
     setSelectAll(
       selectedVehicles.length === filteredVehicles.length &&
-        filteredVehicles.length > 0
+        filteredVehicles.length > 0,
     );
   }, [filteredVehicles, selectedVehicles]);
 
@@ -2498,7 +2548,7 @@ const Monitoring = () => {
             to_datetime: formatDate(currentTime),
             limit: 0,
           }),
-        }
+        },
       );
 
       const data = await response.json();
@@ -2523,7 +2573,7 @@ const Monitoring = () => {
           trackPoints.map(async (point) => ({
             ...point,
             location: await getAddress(point.latitude, point.longitude),
-          }))
+          })),
         );
 
         setShownTracks((prev) => ({
@@ -2533,10 +2583,7 @@ const Monitoring = () => {
         setCurrentIndices((prev) => ({
           ...prev,
           [vehicleId]: 0,
-          animatedPosition: {
-            ...prev.animatedPosition,
-            [vehicleId]: null,
-          },
+          animatedPosition: { ...prev.animatedPosition, [vehicleId]: null },
         }));
         setPlaybackSpeeds((prev) => ({ ...prev, [vehicleId]: 1000 }));
         setIsPlaying((prev) => ({ ...prev, [vehicleId]: false }));
@@ -2544,31 +2591,30 @@ const Monitoring = () => {
         if (trackPointsWithLocation.length > 0 && mapRef.current) {
           mapRef.current.fitBounds(
             trackPointsWithLocation.map((p) => [p.latitude, p.longitude]),
-            { padding: [50, 50] }
+            { padding: [50, 50] },
           );
         }
-      } else {
-        console.error("Invalid track data response:", data);
       }
     } catch (err) {
       console.error("Error fetching vehicle track:", err);
     }
   };
 
-  const handleIconClick = (iconName, vehicle) => {
-    console.log(`Icon "${iconName}" clicked for vehicle:`, vehicle);
+  const handleViewRoute = (tripId, vehicle) => {
+    sessionStorage.setItem(`trip_${tripId}`, JSON.stringify(vehicle));
+    window.open(`/tripreport?tripId=${encodeURIComponent(tripId)}`, "_blank");
+  };
 
+  const handleIconClick = (iconName, vehicle) => {
     if (iconName === "target-lock") {
       setSelectedVehicles([String(vehicle.id)]);
       setSelectAll(false);
-
       const lat = Number.isFinite(vehicle.lat)
         ? vehicle.lat
         : defaultCoords.lat;
       const lng = Number.isFinite(vehicle.lng)
         ? vehicle.lng
         : defaultCoords.lng;
-
       if (mapRef.current) {
         mapRef.current.setView([lat, lng], 15);
       }
@@ -2617,9 +2663,8 @@ const Monitoring = () => {
         setCurrentIndices((prev) => {
           const newIndices = { ...prev };
           delete newIndices[stringId];
-          if (newIndices.animatedPosition) {
+          if (newIndices.animatedPosition)
             delete newIndices.animatedPosition[stringId];
-          }
           return newIndices;
         });
         setPlaybackSpeeds((prev) => {
@@ -2630,7 +2675,7 @@ const Monitoring = () => {
       }
 
       setSelectAll(
-        updated.length === visibleVehicles.length && visibleVehicles.length > 0
+        updated.length === visibleVehicles.length && visibleVehicles.length > 0,
       );
       return updated;
     });
@@ -2693,20 +2738,14 @@ const Monitoring = () => {
   };
 
   const handleMarkerMouseOut = () => {
-    if (!isCardHovered) {
-      setMapHoveredVehicle(null);
-    }
+    if (!isCardHovered) setMapHoveredVehicle(null);
   };
 
   const handleVehicleNameLeave = () => {
-    if (!isCardHovered) {
-      setHoveredVehicle(null);
-    }
+    if (!isCardHovered) setHoveredVehicle(null);
   };
 
-  const handleCardMouseEnter = () => {
-    setIsCardHovered(true);
-  };
+  const handleCardMouseEnter = () => setIsCardHovered(true);
 
   const handleCardMouseLeave = () => {
     setIsCardHovered(false);
@@ -2715,26 +2754,33 @@ const Monitoring = () => {
     setMapHoveredVehicle(null);
   };
 
-  const toggleSidebar = () => {
-    setIsSidebarVisible(!isSidebarVisible);
-  };
+  const toggleSidebar = () => setIsSidebarVisible(!isSidebarVisible);
 
+  // ─── SEARCH HANDLER WITH DEBOUNCE ─────────────────────────────────────────
+  // Updates local state immediately (so the input feels responsive) then
+  // waits 500 ms before firing the API call to avoid hammering the server.
   const handleSearchChange = (e) => {
-    setSearchQuery(e.target.value);
+    const value = e.target.value;
+    setSearchQuery(value);
+    setCurrentPage(0);
+
+    // Cancel any pending debounce timer
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+
+    // Schedule a new API call after the user pauses typing
+    searchDebounceRef.current = setTimeout(() => {
+      fetchVehicles(true, 1, value);
+    }, 500);
   };
 
-  const handleGroupChange = (selected) => {
+  const handleGroupChange = (selected) =>
     setSelectedGroup(selected ? selected.value : "All Groups");
-  };
 
-  const handleStatusChange = (selected) => {
+  const handleStatusChange = (selected) =>
     setSelectedStatus(selected ? selected.value : "All Status");
-  };
 
   const handleRowClick = (vehicle) => {
-    if (mapRef.current) {
-      mapRef.current.setView([vehicle.lat, vehicle.lng], 15);
-    }
+    if (mapRef.current) mapRef.current.setView([vehicle.lat, vehicle.lng], 15);
   };
 
   const handlePlayPause = (vehicleId) => {
@@ -2751,15 +2797,12 @@ const Monitoring = () => {
     });
   };
 
-  const handleStop = (vehicleId) => {
+  const handleStop = (vehicleId) =>
     setIsPlaying((prev) => ({ ...prev, [vehicleId]: false }));
-  };
 
-  const handlePlaybackSpeedChange = (speed, vehicleId) => {
+  const handlePlaybackSpeedChange = (speed, vehicleId) =>
     setPlaybackSpeeds((prev) => ({ ...prev, [vehicleId]: speed }));
-  };
 
-  // Truncate group name function
   const truncateGroupName = (groupName, maxLength = 8) => {
     if (!groupName || groupName.length <= maxLength) return groupName;
     return groupName.substring(0, maxLength) + "...";
@@ -2771,7 +2814,7 @@ const Monitoring = () => {
         Failed to load vehicle data: {error}
         <button
           className="btn btn-sm btn-primary ms-2"
-          onClick={() => fetchVehicles(true)}
+          onClick={() => fetchVehicles(true, 1, searchQuery)}
         >
           Retry
         </button>
@@ -2799,16 +2842,21 @@ const Monitoring = () => {
               background: "#fff",
               borderRight: "1px solid #dee2e6",
               overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
             }}
           >
+            {/* ── Header ── */}
             <div
               className="sidebar-header d-flex align-items-center gap-3"
               style={{
                 padding: "12px 10px",
                 background: "rgb(242 242 242)",
                 borderBottom: "1px solid #dee2e6",
+                flexShrink: 0,
               }}
             >
+              {/* Search input — triggers debounced API call on change */}
               <div
                 className="input-group input-group-sm"
                 style={{ flex: "1", maxWidth: "250px" }}
@@ -2821,7 +2869,20 @@ const Monitoring = () => {
                     color: "#495057",
                   }}
                 >
-                  <i className="bx bx-search"></i>
+                  {/* Show a spinner inside the search box while loading from a search */}
+                  {isPaginationLoading || isLoading ? (
+                    <span
+                      className="spinner-border spinner-border-sm text-secondary"
+                      role="status"
+                      style={{
+                        width: "14px",
+                        height: "14px",
+                        borderWidth: "2px",
+                      }}
+                    />
+                  ) : (
+                    <i className="bx bx-search"></i>
+                  )}
                 </span>
                 <input
                   type="text"
@@ -2835,6 +2896,24 @@ const Monitoring = () => {
                     color: "#000",
                   }}
                 />
+                {/* Clear button — resets search and fetches all vehicles */}
+                {searchQuery && (
+                  <button
+                    className="btn btn-sm btn-outline-secondary"
+                    type="button"
+                    title="Clear search"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setCurrentPage(0);
+                      if (searchDebounceRef.current)
+                        clearTimeout(searchDebounceRef.current);
+                      fetchVehicles(true, 1, "");
+                    }}
+                    style={{ borderLeft: "none", padding: "0 6px" }}
+                  >
+                    <i className="bx bx-x" />
+                  </button>
+                )}
               </div>
 
               <div style={{ flex: "1", minWidth: "160px" }}>
@@ -2859,11 +2938,8 @@ const Monitoring = () => {
                   options={statusOptions}
                   value={
                     statusOptions.find(
-                      (opt) => opt.value === selectedStatus
-                    ) || {
-                      value: "All Status",
-                      label: "All Status",
-                    }
+                      (opt) => opt.value === selectedStatus,
+                    ) || { value: "All Status", label: "All Status" }
                   }
                   onChange={handleStatusChange}
                   placeholder="All Status"
@@ -2873,12 +2949,11 @@ const Monitoring = () => {
                 />
               </div>
             </div>
+
+            {/* ── Table ── */}
             <div
               className="table-container"
-              style={{
-                overflow: "auto",
-                maxHeight: "calc(100vh - 120px)",
-              }}
+              style={{ overflow: "auto", flex: 1 }}
             >
               {isLoading ? (
                 <div
@@ -2892,233 +2967,334 @@ const Monitoring = () => {
                   </div>
                 </div>
               ) : (
-                <>
-                  <div className="table-responsive">
-                    <table className="table table-hover align-middle vehicle-table mb-10">
-                      <thead>
+                <div className="table-responsive">
+                  <table className="table table-hover align-middle vehicle-table mb-0">
+                    <thead>
+                      <tr>
+                        <th style={{ width: "5%" }}>
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={selectAll}
+                            onChange={handleSelectAll}
+                          />
+                        </th>
+                        <th style={{ width: "8%" }}>Status</th>
+                        <th style={{ width: "18%" }}>Vehicle Name</th>
+                        {/* <th style={{ width: "22%" }}>Location</th> */}
+                        <th style={{ width: "15%" }}>Group</th>
+                        <th style={{ width: "18%" }}>Actions</th>
+                        <th style={{ width: "10%" }}>Trip</th>
+                      </tr>
+                    </thead>
+                    <tbody className="table-body">
+                      {isPaginationLoading ? (
                         <tr>
-                          <th style={{ width: "8%" }}>
-                            <input
-                              type="checkbox"
-                              className="form-check-input"
-                              checked={selectAll}
-                              onChange={handleSelectAll}
+                          <td colSpan="7" className="text-center py-3">
+                            <div
+                              className="spinner-border spinner-border-sm text-primary me-2"
+                              role="status"
                             />
-                          </th>
-                          <th style={{ width: "13%" }}>Status</th>
-                          <th style={{ width: "20%" }}>Vehicle Name</th>
-                          <th style={{ width: "25%" }}>Location</th>
-                          <th style={{ width: "20%" }}>Group</th>
-                          <th style={{ width: "25%" }}>Actions</th>
+                            Loading...
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="table-body">
-                        {visibleVehicles.length > 0 ? (
-                          visibleVehicles.map((vehicle, vIndex) => (
-                            <tr
-                              className={`vehicle-row ${
-                                selectedVehicles.includes(String(vehicle.id))
-                                  ? "selected"
-                                  : ""
-                              }`}
-                              key={`${vehicle.id}-${vIndex}`}
-                              // onClick={() =>
-                              //     handleRowClick(
-                              //         vehicle
-                              //     )
-                              // }
+                      ) : visibleVehicles.length > 0 ? (
+                        visibleVehicles.map((vehicle, vIndex) => (
+                          <tr
+                            className={`vehicle-row ${selectedVehicles.includes(String(vehicle.id)) ? "selected" : ""}`}
+                            key={`${vehicle.id}-${vIndex}`}
+                          >
+                            <td className="checkbox-cell">
+                              <input
+                                type="checkbox"
+                                className="form-check-input"
+                                checked={selectedVehicles.includes(
+                                  String(vehicle.id),
+                                )}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  handleRowSelect(vehicle.id);
+                                }}
+                              />
+                            </td>
+
+                            {/* Status dot */}
+                            <td
+                              style={{
+                                textAlign: "center",
+                                verticalAlign: "middle",
+                              }}
                             >
-                              <td className="checkbox-cell">
-                                <input
-                                  type="checkbox"
-                                  className="form-check-input"
-                                  checked={selectedVehicles.includes(
-                                    String(vehicle.id)
-                                  )}
-                                  onChange={(e) => {
-                                    e.stopPropagation();
-                                    handleRowSelect(vehicle.id);
-                                  }}
-                                />
-                              </td>
-                              <td>
-                                <div
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: 6,
+                                  width: "100%",
+                                  height: "100%",
+                                }}
+                              >
+                                <span
                                   style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 6,
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      width: "10px",
-                                      height: "10px",
-                                      borderRadius: "50%",
-                                      backgroundColor:
-                                        vehicle.lastUpdate &&
-                                        (Date.now() -
-                                          new Date(
-                                            vehicle.lastUpdate
-                                          ).getTime()) /
-                                          60000 <=
-                                          10
-                                          ? "#28a745"
-                                          : "#dc3545",
-                                      boxShadow: "0 0 6px rgba(0,0,0,0.2)",
-                                      cursor: "pointer",
-                                    }}
-                                    title={
+                                    width: "10px",
+                                    height: "10px",
+                                    borderRadius: "50%",
+                                    backgroundColor:
                                       vehicle.lastUpdate &&
                                       (Date.now() -
                                         new Date(
-                                          vehicle.lastUpdate
+                                          vehicle.lastUpdate,
                                         ).getTime()) /
                                         60000 <=
                                         10
-                                        ? "Vehicle is Online"
-                                        : "Vehicle is Offline"
-                                    }
-                                  />
-                                </div>
-                              </td>
-                              <td>
-                                <span
-                                  className="vehicle-name"
-                                  onMouseEnter={(e) =>
-                                    handleVehicleNameHover(vehicle, e)
-                                  }
-                                  onMouseLeave={handleVehicleNameLeave}
-                                >
-                                  {vehicle.name}
-                                </span>
-                              </td>
-                              <td>
-                                <span className="vehicle-location">
-                                  {vehicle.address || "Unknown location"}
-                                </span>
-                              </td>
-                              <td>
-                                <span
-                                  className="vehicle-group"
-                                  style={{
-                                    position: "relative",
-                                    display: "inline-block",
-                                    cursor: "default",
-                                    maxWidth: "100px",
-                                    overflow: "hidden",
-                                    textOverflow: "ellipsis",
-                                    whiteSpace: "nowrap",
+                                        ? "#28a745"
+                                        : "#dc3545",
+                                    boxShadow: "0 0 6px rgba(0,0,0,0.2)",
+                                    cursor: "pointer",
                                   }}
-                                  onMouseEnter={() =>
-                                    setHoveredGroupIndex(`${vIndex}`)
+                                  title={
+                                    vehicle.lastUpdate &&
+                                    (Date.now() -
+                                      new Date(vehicle.lastUpdate).getTime()) /
+                                      60000 <=
+                                      10
+                                      ? "Vehicle is Online"
+                                      : "Vehicle is Offline"
                                   }
-                                  onMouseLeave={() =>
-                                    setHoveredGroupIndex(null)
-                                  }
-                                  title={vehicle.group || "No Group"}
-                                >
-                                  {truncateGroupName(
-                                    vehicle.group || "No Group"
-                                  )}
-                                  {hoveredGroupIndex === `${vIndex}` && (
-                                    <div
-                                      className="group-tooltip-card"
+                                />
+                              </div>
+                            </td>
+
+                            {/* Vehicle Name */}
+                            <td>
+                              <span
+                                className="vehicle-name"
+                                onMouseEnter={(e) =>
+                                  handleVehicleNameHover(vehicle, e)
+                                }
+                                onMouseLeave={handleVehicleNameLeave}
+                              >
+                                {vehicle.name}
+                              </span>
+                            </td>
+
+                            {/* Location */}
+                            {/* <td>
+                              <span className="vehicle-location">
+                                {vehicle.address || "Unknown location"}
+                              </span>
+                            </td> */}
+
+                            {/* Group */}
+                            <td>
+                              <span
+                                className="vehicle-group"
+                                style={{
+                                  position: "relative",
+                                  display: "inline-block",
+                                  cursor: "default",
+                                  maxWidth: "100px",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                                onMouseEnter={() =>
+                                  setHoveredGroupIndex(`${vIndex}`)
+                                }
+                                onMouseLeave={() => setHoveredGroupIndex(null)}
+                                title={vehicle.group || "No Group"}
+                              >
+                                {truncateGroupName(vehicle.group || "No Group")}
+                                {hoveredGroupIndex === `${vIndex}` && (
+                                  <div
+                                    className="group-tooltip-card"
+                                    style={{
+                                      position: "absolute",
+                                      top: "100%",
+                                      left: "0",
+                                      transform: "translateY(4px)",
+                                      background: "#333",
+                                      padding: "4px 8px",
+                                      borderRadius: "4px",
+                                      boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
+                                      whiteSpace: "nowrap",
+                                      zIndex: 9999,
+                                      fontSize: "12px",
+                                      color: "#fff",
+                                    }}
+                                  >
+                                    {vehicle.group || "No Group"}
+                                  </div>
+                                )}
+                              </span>
+                            </td>
+
+                            {/* Actions */}
+                            <td className="action-icons-cell">
+                              <div className="d-flex justify-content-center gap-2">
+                                {iconList.map((item, index) => (
+                                  <span
+                                    key={index}
+                                    className="action-icon-wrapper"
+                                    onMouseEnter={() =>
+                                      setHoveredIndex(`${vIndex}-${index}`)
+                                    }
+                                    onMouseLeave={() => setHoveredIndex(null)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleIconClick(item.icon, vehicle);
+                                    }}
+                                    style={{
+                                      position: "relative",
+                                      display: "inline-block",
+                                    }}
+                                  >
+                                    <i
+                                      className={`fs-15 bx bx-${item.icon} action-icon`}
                                       style={{
-                                        position: "absolute",
-                                        top: "100%",
-                                        left: "0",
-                                        transform: "translateY(4px)",
-                                        background: "#333",
-                                        padding: "4px 8px",
-                                        borderRadius: "4px",
-                                        boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
-                                        whiteSpace: "nowrap",
-                                        zIndex: 9999,
-                                        fontSize: "12px",
-                                        color: "#fff",
+                                        color:
+                                          item.icon === "target-lock"
+                                            ? "#28a745"
+                                            : "#007bff",
+                                        transition: "color 0.2s ease",
                                       }}
-                                    >
-                                      {vehicle.group || "No Group"}
-                                    </div>
-                                  )}
-                                </span>
-                              </td>
-                              <td className="action-icons-cell">
-                                <div className="d-flex justify-content-center gap-2">
-                                  {iconList.map((item, index) => (
-                                    <span
-                                      key={index}
-                                      className="action-icon-wrapper"
-                                      onMouseEnter={() =>
-                                        setHoveredIndex(`${vIndex}-${index}`)
-                                      }
-                                      onMouseLeave={() => setHoveredIndex(null)}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleIconClick(item.icon, vehicle);
-                                      }}
-                                      style={{
-                                        position: "relative",
-                                        display: "inline-block",
-                                      }}
-                                    >
-                                      <i
-                                        className={`fs-15 bx bx-${item.icon} action-icon`}
+                                    />
+                                    {hoveredIndex === `${vIndex}-${index}` && (
+                                      <div
+                                        className="icon-tooltip-card"
                                         style={{
-                                          color:
-                                            item.icon === "target-lock"
-                                              ? "#28a745"
-                                              : "#007bff",
-                                          transition: "color 0.2s ease",
+                                          position: "absolute",
+                                          top: "50%",
+                                          left: "-8px",
+                                          transform: "translate(-100%, -50%)",
+                                          background: "#333",
+                                          padding: "4px 8px",
+                                          borderRadius: "4px",
+                                          boxShadow:
+                                            "0 2px 6px rgba(0,0,0,0.2)",
+                                          whiteSpace: "nowrap",
+                                          zIndex: 9999,
+                                          fontSize: "12px",
+                                          color: "#fff",
                                         }}
-                                      />
-                                      {hoveredIndex ===
-                                        `${vIndex}-${index}` && (
-                                        <div
-                                          className="icon-tooltip-card"
-                                          style={{
-                                            position: "absolute",
-                                            top: "50%",
-                                            left: "-8px",
-                                            transform: "translate(-100%, -50%)",
-                                            background: "#333",
-                                            padding: "4px 8px",
-                                            borderRadius: "4px",
-                                            boxShadow:
-                                              "0 2px 6px rgba(0,0,0,0.2)",
-                                            whiteSpace: "nowrap",
-                                            zIndex: 9999,
-                                            fontSize: "12px",
-                                            color: "#fff",
-                                          }}
-                                        >
-                                          {item.label}
-                                        </div>
-                                      )}
-                                    </span>
-                                  ))}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td colSpan="6" className="text-center py-4">
-                              No vehicles found
+                                      >
+                                        {item.label}
+                                      </div>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+
+                            {/* Trip Route Button */}
+                            <td className="text-center">
+                              <button
+                                className={`btn btn-sm ${vehicle.trip_id ? "btn-success" : "btn-danger"}`}
+                                title={
+                                  vehicle.trip_id
+                                    ? `View Route: ${vehicle.trip_id}`
+                                    : "No Trip Available"
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (vehicle.trip_id)
+                                    handleViewRoute(vehicle.trip_id, vehicle);
+                                }}
+                                disabled={!vehicle.trip_id}
+                                style={{
+                                  cursor: vehicle.trip_id
+                                    ? "pointer"
+                                    : "not-allowed",
+                                  opacity: vehicle.trip_id ? 1 : 0.65,
+                                  minWidth: "32px",
+                                }}
+                              >
+                                <i className="bx bx-map-alt" />
+                              </button>
                             </td>
                           </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan="7" className="text-center py-4">
+                            {searchQuery
+                              ? `No vehicles found matching "${searchQuery}"`
+                              : "No vehicles found"}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
+
+            {/* ── PAGINATION FOOTER ── */}
+            {!isLoading && totalPages > 1 && (
+              <div
+                style={{
+                  borderTop: "1px solid #dee2e6",
+                  padding: "8px 12px",
+                  background: "#f8f9fa",
+                  flexShrink: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "6px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "12px",
+                    color: "#6c757d",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Page <strong>{currentPage + 1}</strong> of{" "}
+                  <strong>{totalPages}</strong>
+                  &nbsp;·&nbsp;
+                  <strong>{totalItems.toLocaleString()}</strong> total devices
+                  {searchQuery && (
+                    <span style={{ color: "#007bff" }}>
+                      {" "}
+                      · filtered by &quot;{searchQuery}&quot;
+                    </span>
+                  )}
+                </span>
+
+                <ReactPaginate
+                  pageCount={totalPages}
+                  pageRangeDisplayed={3}
+                  marginPagesDisplayed={1}
+                  forcePage={currentPage}
+                  onPageChange={handlePageChange}
+                  previousLabel={<i className="bx bx-chevron-left" />}
+                  nextLabel={<i className="bx bx-chevron-right" />}
+                  breakLabel="..."
+                  containerClassName="pagination pagination-sm mb-0 flex-wrap"
+                  pageClassName="page-item"
+                  pageLinkClassName="page-link"
+                  previousClassName="page-item"
+                  previousLinkClassName="page-link"
+                  nextClassName="page-item"
+                  nextLinkClassName="page-link"
+                  breakClassName="page-item"
+                  breakLinkClassName="page-link"
+                  activeClassName="active"
+                  disabledClassName="disabled"
+                  renderOnZeroPageCount={null}
+                />
+              </div>
+            )}
           </div>
         )}
+
         {isSidebarVisible && (
           <div className="resizer-line" onMouseDown={handleMouseDown} />
         )}
+
         <div
           className="map-container"
           style={{
@@ -3157,9 +3333,7 @@ const Monitoring = () => {
                       position={[vehicle.lat, vehicle.lng]}
                       icon={getVehicleIcon(vehicle)}
                       ref={(ref) => {
-                        if (ref) {
-                          markersRef.current[vehicle.id] = ref;
-                        }
+                        if (ref) markersRef.current[vehicle.id] = ref;
                       }}
                       eventHandlers={{
                         click: (e) => handleMarkerClick(vehicle, e),
@@ -3177,10 +3351,19 @@ const Monitoring = () => {
                           {vehicle.lastUpdate
                             ? new Date(vehicle.lastUpdate).toLocaleString()
                             : "Never"}
+                          <br />
+                          {vehicle.trip_id && (
+                            <>
+                              Trip:{" "}
+                              <span style={{ color: "#28a745" }}>
+                                {vehicle.trip_id}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </Popup>
                     </Marker>
-                  ) : null
+                  ) : null,
                 )}
             {Object.entries(shownTracks).map(
               ([id, points]) =>
@@ -3193,10 +3376,11 @@ const Monitoring = () => {
                     weight={4}
                     opacity={0.7}
                   />
-                )
+                ),
             )}
           </MapContainer>
         </div>
+
         {hoveredVehicle && (
           <VehicleDetailsCard
             position={hoverPosition}

@@ -2478,7 +2478,7 @@ const Trips = () => {
     }
     if (type === "Week") {
       const firstDayOfWeek = new Date(
-        now.setDate(now.getDate() - now.getDay())
+        now.setDate(now.getDate() - now.getDay()),
       );
       setStartDate(new Date(firstDayOfWeek.setHours(0, 0, 0, 0)));
       setEndDate(new Date());
@@ -2635,7 +2635,7 @@ const Trips = () => {
                 <Select
                   options={templateOptions}
                   value={templateOptions.find(
-                    (option) => option.value === selectedTemplate
+                    (option) => option.value === selectedTemplate,
                   )}
                   onChange={(selectedOption) =>
                     setSelectedTemplate(selectedOption.value)
@@ -2651,7 +2651,7 @@ const Trips = () => {
                 <Select
                   options={vehicleOptions}
                   value={vehicleOptions.find(
-                    (option) => option.value === selectedVehicle
+                    (option) => option.value === selectedVehicle,
                   )}
                   onChange={(selectedOption) =>
                     setSelectedVehicle(selectedOption.value)
